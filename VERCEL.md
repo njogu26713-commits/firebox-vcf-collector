@@ -12,6 +12,13 @@ Add these environment variables in the Vercel project settings for Preview and P
 - `SESSION_SECRET`: a long random value used to sign session cookies.
 - `NODE_ENV`: `production`.
 - `ALLOWED_ORIGINS`: optional; set this when the API is called from additional origins, as a comma-separated list. The production dashboard origin (`https://vcf.firebox.live`) is already allowlisted by the API.
+- `SMTP_USER`: Gmail address used to send completion alerts.
+- `SMTP_PASS`: Gmail App Password (not the regular Google account password). Create one in Google Account security after enabling 2-Step Verification; store it only in Vercel Environment Variables. Do not commit it or paste it into source code.
+- `SMTP_HOST`: optional; defaults to `smtp.gmail.com`.
+- `SMTP_PORT`: optional; defaults to `465` (implicit TLS).
+- `SMTP_SECURE`: optional; defaults to `true` for port `465` and `false` otherwise.
+- `SMTP_FROM`: optional; defaults to `SMTP_USER`.
+- `SMTP_FROM_NAME`: optional; defaults to `Firebox VCF Collector`.
 
 Vercel supplies the public URL and does not require a manually configured `PORT`.
 

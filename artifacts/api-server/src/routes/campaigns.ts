@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { randomBytes } from "crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { Campaign, Contact } from "../lib/models";
+import { Campaign, Contact, User } from "../lib/models";
+import { isCampaignEmailConfigured, sendCampaignCompletionEmail } from "../lib/email";
 import { requireAuth } from "../middlewares/requireAuth";
 
 const router = Router();
@@ -271,7 +272,26 @@ router.post("/campaigns/:id/contacts", async (req, res) => {
 
   const count = await Contact.countDocuments({ campaignId: campaign._id });
   if (count >= campaign.targetContacts) {
-    await Campaign.findByIdAndUpdate(campaign._id, { status: "completed" });
+    const completedCampaign = await Campaign.findOneAndUpdate(
+      { _id: campaign._id, status: { $ne: "completed" } },
+      { $set: { status: "completed" } },
+      { new: true },
+    );
+    if (completedCampaign?.userId) {
+      const owner = await User.findById(completedCampaign.userId).select("email emailNotifications");
+      if (owner && owner.emailNotifications !== false && isCampaignEmailConfigured()) {
+        try {
+          await sendCampaignCompletionEmail({
+            to: owner.email,
+            campaignTitle: completedCampaign.title,
+            targetContacts: completedCampaign.targetContacts,
+          });
+        } catch (error) {
+          // Email failure must not make a valid public contact submission fail.
+          console.error("Campaign completion email could not be sent", error);
+        }
+      }
+    }
   }
 
   res.status(201).json(contact);

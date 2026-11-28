@@ -12,6 +12,7 @@ function formatUser(user: any) {
     id: String(user._id),
     email: user.email,
     name: user.name ?? null,
+    emailNotifications: user.emailNotifications ?? true,
   };
 }
 
@@ -108,14 +109,22 @@ router.get("/auth/me", requireAuth, async (req, res) => {
 // PATCH /auth/profile
 router.patch("/auth/profile", requireAuth, async (req, res) => {
   const name = req.body?.name;
+  const emailNotifications = req.body?.emailNotifications;
   if (name !== undefined && (typeof name !== "string" || name.trim().length > 100)) {
     res.status(400).json({ error: "Please enter a name with 100 characters or fewer" });
     return;
   }
+  if (emailNotifications !== undefined && typeof emailNotifications !== "boolean") {
+    res.status(400).json({ error: "Email notifications must be enabled or disabled" });
+    return;
+  }
+  const updates: Record<string, unknown> = {};
+  if (name !== undefined) updates.name = name.trim() || null;
+  if (emailNotifications !== undefined) updates.emailNotifications = emailNotifications;
   const user = await User.findByIdAndUpdate(
     (req as any).userId,
-    { name: typeof name === "string" && name.trim() ? name.trim() : null },
-    { new: true },
+    { $set: updates },
+    { new: true, runValidators: true },
   );
   if (!user) {
     res.status(401).json({ error: "Your session has expired. Please sign in again." });

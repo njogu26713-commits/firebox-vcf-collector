@@ -48,16 +48,43 @@ export default function Settings() {
     setName(user.name ?? '');
     try {
       const saved = localStorage.getItem(`firebox-notifications-${user.id}`);
-      setNotifications(saved ? { ...defaultNotifications, ...JSON.parse(saved) } : defaultNotifications);
+      const localPreferences = saved ? JSON.parse(saved) : {};
+      setNotifications({
+        ...defaultNotifications,
+        ...localPreferences,
+        email: typeof (user as any).emailNotifications === 'boolean'
+          ? (user as any).emailNotifications
+          : defaultNotifications.email,
+      });
     } catch {
       setNotifications(defaultNotifications);
     }
   }, [user]);
 
-  const updateNotifications = (key: keyof NotificationPreferences, value: boolean) => {
+  const updateNotifications = async (key: keyof NotificationPreferences, value: boolean) => {
     const next = { ...notifications, [key]: value };
     setNotifications(next);
-    if (user) localStorage.setItem(`firebox-notifications-${user.id}`, JSON.stringify(next));
+    if (!user) return;
+    if (key !== 'email') {
+      localStorage.setItem(`firebox-notifications-${user.id}`, JSON.stringify(next));
+      return;
+    }
+    try {
+      const response = await fetch('/api/auth/profile', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ emailNotifications: value }),
+      });
+      const updatedUser = await readResponse(response);
+      queryClient.setQueryData(ME_QUERY_KEY, updatedUser);
+    } catch (error) {
+      setNotifications((current) => ({ ...current, email: !value }));
+      toast({
+        title: error instanceof Error ? error.message : 'We could not save your email preference.',
+        variant: 'destructive',
+      });
+    }
   };
 
   const saveProfile = async () => {
@@ -144,11 +171,11 @@ export default function Settings() {
         <motion.section initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="bg-card border border-border rounded-[5px] overflow-hidden">
           <div className="p-6 border-b border-border">
             <h2 className="text-xl font-bold text-foreground flex items-center gap-2"><Bell className="w-5 h-5 text-primary" /> Notifications</h2>
-            <p className="text-sm text-muted-foreground mt-1">These preferences are saved separately for each account on this device.</p>
+            <p className="text-sm text-muted-foreground mt-1">Email alerts are saved to your account. Browser and milestone preferences are saved on this device.</p>
           </div>
           <div>
             {([
-              ['email', 'Email notifications', 'Receive campaign summaries and alerts by email.'],
+              ['email', 'Email notifications', 'Receive one email when a campaign reaches its target.'],
               ['milestones', 'Campaign milestones', 'Get notified when a campaign reaches its target.'],
               ['push', 'Browser notifications', 'Allow Firebox to show updates in your browser.'],
             ] as const).map(([key, title, description]) => (

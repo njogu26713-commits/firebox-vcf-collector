@@ -7,6 +7,7 @@ const userSchema = new Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
     passwordHash: { type: String, required: true },
     name: { type: String, default: null, trim: true },
+    emailNotifications: { type: Boolean, default: true },
   },
   { timestamps: true }
 );
