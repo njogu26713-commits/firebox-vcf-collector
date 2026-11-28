@@ -297,15 +297,15 @@ export default function CampaignContacts() {
                   ? `${participantEmailCount} unique participant email${participantEmailCount === 1 ? '' : 's'} collected. Addresses are hidden from one another.`
                   : 'Available after the campaign reaches its target.'}
               </p>
-              {vcfEmailSentAt && <p className="mt-1 text-xs text-green-500">Sent {format(new Date(vcfEmailSentAt), 'MMM d, yyyy · h:mm a')}.</p>}
+              {vcfEmailSentAt && <p className="mt-1 text-xs text-green-500">Last sent {format(new Date(vcfEmailSentAt), 'MMM d, yyyy · h:mm a')}. You can send it again.</p>}
             </div>
             <button
               onClick={emailVcfToParticipants}
-              disabled={!isCompleted || participantEmailCount === 0 || sendingVcfEmail || Boolean(vcfEmailSentAt)}
+              disabled={!isCompleted || participantEmailCount === 0 || sendingVcfEmail}
               className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Mail className="h-4 w-4" />
-              {sendingVcfEmail ? 'Sending VCF…' : vcfEmailSentAt ? 'VCF email sent' : 'Email VCF to participants'}
+              {sendingVcfEmail ? 'Sending VCF…' : vcfEmailSentAt ? 'Email VCF again' : 'Email VCF to participants'}
             </button>
           </div>
         </section>

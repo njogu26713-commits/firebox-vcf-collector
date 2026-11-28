@@ -103,11 +103,13 @@ export async function sendCampaignVcfEmails({
   campaignTitle,
   vcfContent,
   campaignId,
+  sendId,
 }: {
   recipients: string[];
   campaignTitle: string;
   vcfContent: string;
   campaignId: string;
+  sendId: string;
 }): Promise<void> {
   if (!recipients.length) return;
   const title = campaignTitle.replace(/[\r\n]/g, " ");
@@ -118,7 +120,7 @@ export async function sendCampaignVcfEmails({
   if (usesResend()) {
     const content = Buffer.from(vcfContent, "utf8").toString("base64");
     for (const recipient of recipients) {
-      const idempotencyKey = `vcf-${createHash("sha256").update(`${campaignId}:${recipient}`).digest("hex")}`;
+      const idempotencyKey = `vcf-${createHash("sha256").update(`${campaignId}:${sendId}:${recipient}`).digest("hex")}`;
       await sendWithResend({
         to: [recipient],
         subject: `Your completed VCF: ${title}`,

@@ -365,23 +365,24 @@ router.post("/campaigns/:id/email-vcf", requireAuth, async (req, res) => {
       _id: campaign._id,
       userId,
       status: "completed",
-      vcfEmailSentAt: null,
       vcfEmailSending: { $ne: true },
     },
     { $set: { vcfEmailSending: true } },
     { new: true },
   );
   if (!claimed) {
-    res.status(409).json({ error: campaign.vcfEmailSentAt ? "The VCF email has already been sent." : "The VCF email is already being sent." });
+    res.status(409).json({ error: "The VCF email is already being sent." });
     return;
   }
 
   try {
+    const sendId = randomBytes(16).toString("hex");
     await sendCampaignVcfEmails({
       recipients,
       campaignTitle: campaign.title,
       vcfContent: buildVcfContent(contacts),
       campaignId: String(campaign._id),
+      sendId,
     });
     const sentAt = new Date();
     await Campaign.findByIdAndUpdate(campaign._id, {
