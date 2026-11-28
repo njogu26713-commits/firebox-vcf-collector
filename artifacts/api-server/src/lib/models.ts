@@ -35,6 +35,7 @@ const campaignSchema = new Schema(
     allowedCountryCode: { type: String, default: null },
     requireWhatsapp: { type: Boolean, default: false },
     groupLink: { type: String, default: null },
+    nextVcfUrl: { type: String, default: null },
   },
   { timestamps: true }
 );

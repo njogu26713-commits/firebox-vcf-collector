@@ -134,6 +134,15 @@ export default function SubmitPage() {
               ? `"${campaign.title}" has reached its target. Thanks to everyone who joined!`
               : `"${campaign.title}" is not currently accepting new contacts.`}
           </p>
+          {isCompleted && campaign.nextVcfUrl && (
+            <a
+              href={campaign.nextVcfUrl}
+              className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+            >
+              <Users className="h-4 w-4" />
+              Join next VCF
+            </a>
+          )}
         </div>
       </div>
     );

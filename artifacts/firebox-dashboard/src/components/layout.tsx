@@ -10,12 +10,14 @@ import {
   LogOut, 
   Bell, 
   User,
+  Download,
   Menu,
   Sun,
   Moon,
 } from 'lucide-react';
 import { useTheme } from '@/contexts/theme';
 import { useAuth } from '@/contexts/auth';
+import { useToast } from '@/hooks/use-toast';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Dashboard', icon: LayoutDashboard },
@@ -30,6 +32,35 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = React.useState(false);
   const { theme, toggleTheme } = useTheme();
   const { signOut, user } = useAuth();
+  const { toast } = useToast();
+  const [installPrompt, setInstallPrompt] = React.useState<any>(null);
+  const [isInstalled, setIsInstalled] = React.useState(false);
+
+  React.useEffect(() => {
+    setIsInstalled(window.matchMedia('(display-mode: standalone)').matches);
+    const onPrompt = (event: Event) => {
+      event.preventDefault();
+      setInstallPrompt(event);
+    };
+    const onInstalled = () => { setIsInstalled(true); setInstallPrompt(null); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const installApp = async () => {
+    if (!installPrompt) {
+      toast({ title: 'Install Firebox from your browser menu', description: 'Choose “Install app” or “Add to Home Screen” in your browser menu.' });
+      return;
+    }
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice?.outcome === 'accepted') setIsInstalled(true);
+    setInstallPrompt(null);
+  };
 
   // Close mobile menu on route change
   React.useEffect(() => {
@@ -122,6 +153,11 @@ export default function Layout({ children }: { children: React.ReactNode }) {
           </div>
           
           <div className="flex items-center gap-4">
+            {!isInstalled && (
+              <button onClick={installApp} className="inline-flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-secondary" data-testid="button-install-app">
+                <Download className="h-4 w-4" />Install app
+              </button>
+            )}
             <button
               onClick={toggleTheme}
               className="p-2 text-muted-foreground hover:text-foreground rounded-full hover:bg-accent transition-colors outline-none"

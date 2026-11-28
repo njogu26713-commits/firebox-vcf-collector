@@ -62,6 +62,7 @@ export interface Campaign {
      * @nullable
      */
   groupLink?: string | null;
+  nextVcfUrl?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -124,6 +125,7 @@ export interface CampaignUpdate {
      * @nullable
      */
   groupLink?: string | null;
+  nextVcfUrl?: string | null;
 }
 
 export interface Contact {
@@ -181,4 +183,3 @@ export interface CampaignAnalytics {
   progressPercent: number;
   createdAt: string;
 }
-

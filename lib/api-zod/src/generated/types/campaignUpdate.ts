@@ -26,4 +26,5 @@ export interface CampaignUpdate {
      * @nullable
      */
   groupLink?: string | null;
+  nextVcfUrl?: string | null;
 }

@@ -29,6 +29,7 @@ function formatCampaign(campaign: any, contactsCollected: number) {
     allowedCountryCode: campaign.allowedCountryCode ?? null,
     requireWhatsapp: campaign.requireWhatsapp ?? false,
     groupLink: campaign.groupLink ?? null,
+    nextVcfUrl: campaign.nextVcfUrl ?? null,
     createdAt: campaign.createdAt,
     updatedAt: campaign.updatedAt,
     contactsCollected,
@@ -117,7 +118,7 @@ router.get("/campaigns/:id", requireAuth, async (req, res) => {
 // PATCH /campaigns/:id — only owner can update
 router.patch("/campaigns/:id", requireAuth, async (req, res) => {
   const userId = (req as any).userId;
-  const { title, description, targetContacts, status, allowedCountryCode, requireWhatsapp, groupLink } = req.body;
+  const { title, description, targetContacts, status, allowedCountryCode, requireWhatsapp, groupLink, nextVcfUrl } = req.body;
   const updates: Record<string, any> = {};
   if (title !== undefined) {
     if (typeof title !== "string" || title.trim().length === 0) {
@@ -148,6 +149,19 @@ router.patch("/campaigns/:id", requireAuth, async (req, res) => {
   if (groupLink !== undefined) {
     updates.groupLink = typeof groupLink === "string" && groupLink.trim() ? groupLink.trim() : null;
   }
+  if (nextVcfUrl !== undefined) {
+    if (nextVcfUrl === null || (typeof nextVcfUrl === "string" && !nextVcfUrl.trim())) {
+      updates.nextVcfUrl = null;
+    } else {
+      try {
+        const parsed = new URL(nextVcfUrl);
+        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Invalid protocol');
+        updates.nextVcfUrl = parsed.toString();
+      } catch {
+        res.status(400).json({ error: "nextVcfUrl must be a valid http or https URL" }); return;
+      }
+    }
+  }
   const campaign = await Campaign.findOneAndUpdate({ _id: req.params.id, userId }, updates, { new: true }).catch(() => null);
   if (!campaign) { res.status(404).json({ error: "Not found" }); return; }
   const count = await Contact.countDocuments({ campaignId: campaign._id });
@@ -174,16 +188,22 @@ router.get("/campaigns/:id/vcf", requireAuth, async (req, res) => {
     return;
   }
   const contacts = await Contact.find({ campaignId: campaign._id });
+  const escapeVCardText = (value: string) => value
+    .replace(/\\/g, "\\\\")
+    .replace(/\r?\n/g, "\\n")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;");
   const vcfLines = contacts.map((c: any) => [
     "BEGIN:VCARD",
     "VERSION:3.0",
-    `FN:${c.name}`,
-    `TEL:${c.phone}`,
+    `FN:${escapeVCardText(String(c.name))}`,
+    `TEL;TYPE=CELL:${escapeVCardText(String(c.phone))}`,
     "END:VCARD",
   ].join("\r\n")).join("\r\n");
   await Campaign.findByIdAndUpdate(campaign._id, { vcfDownloaded: true });
-  res.setHeader("Content-Type", "text/vcard");
-  res.setHeader("Content-Disposition", `attachment; filename="${campaign.title}.vcf"`);
+  const filename = String(campaign.title || "contacts").replace(/[\\/:*?\"<>|\r\n]/g, "_").trim() || "contacts";
+  res.setHeader("Content-Type", "text/vcard; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}.vcf"; filename*=UTF-8''${encodeURIComponent(filename)}.vcf`);
   res.send(vcfLines);
 });
 

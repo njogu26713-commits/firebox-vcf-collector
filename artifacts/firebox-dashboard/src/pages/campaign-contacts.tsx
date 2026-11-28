@@ -1,8 +1,9 @@
+import { useEffect, useState } from 'react';
 import { useParams, Link } from 'wouter';
 import { useGetCampaign, useListCampaignContacts } from '@workspace/api-client-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Users, Phone, User, Copy, Download, Lock, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Users, Phone, User, Copy, Download, Lock, ExternalLink, Share2, Bell, Save } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 
@@ -18,6 +19,69 @@ export default function CampaignContacts() {
 
   const { data: campaign, isLoading: loadingCampaign } = useGetCampaign(id!);
   const { data: contacts, isLoading: loadingContacts } = useListCampaignContacts(id!);
+  const [nextVcfUrl, setNextVcfUrl] = useState('');
+  const [savingNextLink, setSavingNextLink] = useState(false);
+  const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+
+  useEffect(() => {
+    if (campaign) setNextVcfUrl((campaign as any).nextVcfUrl ?? '');
+  }, [campaign]);
+
+  useEffect(() => {
+    if (!campaign || !('Notification' in window) || Notification.permission !== 'granted') return;
+    if (localStorage.getItem(`firebox-campaign-alert-${campaign.id}`) !== 'on') return;
+    setNotificationsEnabled(true);
+    let previousCount = campaign.contactsCollected;
+    const timer = window.setInterval(async () => {
+      try {
+        const response = await fetch(`/api/campaigns/${campaign.id}`, { credentials: 'include' });
+        if (!response.ok) return;
+        const latest = await response.json();
+        if (previousCount < latest.targetContacts && latest.contactsCollected >= latest.targetContacts) {
+          new Notification('VCF campaign complete', { body: `${latest.title} has reached its contact target.` });
+        }
+        previousCount = latest.contactsCollected;
+      } catch {
+        // A later interval will retry if the network is temporarily unavailable.
+      }
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, [campaign?.id, campaign?.contactsCollected, campaign?.targetContacts, notificationsEnabled]);
+
+  const saveNextVcfUrl = async () => {
+    setSavingNextLink(true);
+    try {
+      const response = await fetch(`/api/campaigns/${id}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ nextVcfUrl: nextVcfUrl.trim() || null }),
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error ?? 'Could not save this link.');
+      setNextVcfUrl(result.nextVcfUrl ?? '');
+      toast({ title: 'Next VCF link saved', description: 'The Join next VCF button will appear on this campaign’s completed page.' });
+    } catch (error) {
+      toast({ title: 'Could not save next link', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
+    } finally {
+      setSavingNextLink(false);
+    }
+  };
+
+  const enableCompletionNotifications = async () => {
+    if (!('Notification' in window)) {
+      toast({ title: 'Browser notifications are not supported on this device.', variant: 'destructive' });
+      return;
+    }
+    const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+    if (permission !== 'granted') {
+      toast({ title: 'Notifications were not enabled', description: 'Allow notifications for this site in your browser settings.', variant: 'destructive' });
+      return;
+    }
+    localStorage.setItem(`firebox-campaign-alert-${campaign?.id}`, 'on');
+    setNotificationsEnabled(true);
+    toast({ title: 'Completion alerts enabled', description: 'Keep Firebox open to receive the alert when this campaign fills.' });
+  };
 
   const isLoading = loadingCampaign || loadingContacts;
 
@@ -30,8 +94,50 @@ export default function CampaignContacts() {
     }
   };
 
-  const handleDownloadVcf = () => {
-    window.open(`/api/campaigns/${id}/vcf`, '_blank');
+  const getVcfFile = async () => {
+    const response = await fetch(`/api/campaigns/${id}/vcf`);
+    if (!response.ok) throw new Error('Could not prepare the contacts file. Please try again.');
+    const blob = await response.blob();
+    return new File([blob], `${campaign?.title ?? 'contacts'}.vcf`, { type: 'text/vcard' });
+  };
+
+  const handleDownloadVcf = async () => {
+    try {
+      const file = await getVcfFile();
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = file.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      toast({ title: 'Contacts file downloaded', description: 'Open the .vcf file to import the contacts into your address book.' });
+    } catch (error) {
+      toast({ title: 'Download failed', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
+    }
+  };
+
+  const handleShareVcf = async () => {
+    try {
+      const file = await getVcfFile();
+      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
+        await navigator.share({ files: [file], title: campaign?.title ?? 'Contacts' });
+      } else {
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        toast({ title: 'Sharing is not available here', description: 'The .vcf file was downloaded. Attach it in WhatsApp as a document.' });
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      toast({ title: 'Could not share contacts', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
+    }
   };
 
   const handleExportCsv = () => {
@@ -113,12 +219,53 @@ export default function CampaignContacts() {
                 `}
               >
                 {isCompleted ? <Download className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                Download VCF
+                Download VCF file
+              </button>
+              <button
+                onClick={handleShareVcf}
+                disabled={!isCompleted}
+                title="Share the contacts file using your device's share menu"
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors
+                  ${isCompleted ? 'bg-card text-foreground hover:bg-secondary' : 'bg-card text-muted-foreground cursor-not-allowed opacity-60'}`}
+              >
+                <Share2 className="w-4 h-4" />
+                Share contact group
               </button>
             </div>
           </div>
         ) : null}
       </div>
+
+      {campaign && !loadingCampaign && (
+        <section className="space-y-5 rounded-[5px] border border-border bg-card p-5">
+          <div>
+            <h2 className="font-semibold text-foreground">Next VCF & completion alerts</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Add the next campaign’s submission link. Visitors will see a “Join next VCF” button after this campaign fills.</p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              type="url"
+              value={nextVcfUrl}
+              onChange={(event) => setNextVcfUrl(event.target.value)}
+              placeholder="https://your-site/submit/next-campaign-token"
+              aria-label="Next VCF submission page URL"
+              className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none"
+            />
+            <button onClick={saveNextVcfUrl} disabled={savingNextLink} className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-60">
+              <Save className="h-4 w-4" />{savingNextLink ? 'Saving…' : 'Save next link'}
+            </button>
+          </div>
+          <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-foreground">Notify me when this campaign is full</p>
+              <p className="text-xs text-muted-foreground">Alerts are checked while the dashboard is open in this browser.</p>
+            </div>
+            <button onClick={enableCompletionNotifications} disabled={notificationsEnabled} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-60">
+              <Bell className="h-4 w-4" />{notificationsEnabled ? 'Alerts enabled' : 'Turn on notifications'}
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* WhatsApp group link banner */}
       {campaign && !loadingCampaign && campaign.groupLink && (

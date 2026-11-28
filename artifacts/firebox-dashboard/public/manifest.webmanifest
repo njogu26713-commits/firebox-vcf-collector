@@ -1,0 +1,18 @@
+{
+  "name": "Firebox VCF Creator",
+  "short_name": "Firebox",
+  "description": "Create campaigns, collect contacts, and export VCF files.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111318",
+  "theme_color": "#16a34a",
+  "icons": [
+    {
+      "src": "/logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

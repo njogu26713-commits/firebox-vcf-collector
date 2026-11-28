@@ -411,6 +411,10 @@ components:
         groupLink:
           type: ["string", "null"]
           description: WhatsApp group invite link where the owner will drop the VCF.
+        nextVcfUrl:
+          type: ["string", "null"]
+          format: uri
+          description: Next campaign submission page shown after this campaign completes.
         createdAt:
           type: string
           format: date-time
@@ -468,6 +472,10 @@ components:
         groupLink:
           type: ["string", "null"]
           description: WhatsApp group invite link where the owner will drop the VCF.
+        nextVcfUrl:
+          type: ["string", "null"]
+          format: uri
+          description: Next campaign submission page shown after this campaign completes.
 
     Contact:
       type: object

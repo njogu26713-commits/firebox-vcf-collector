@@ -32,6 +32,7 @@ export interface Campaign {
      * @nullable
      */
   groupLink?: string | null;
+  nextVcfUrl?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
