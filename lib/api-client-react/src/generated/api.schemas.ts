@@ -26,6 +26,7 @@ export interface AuthUser {
   email: string;
   /** @nullable */
   name?: string | null;
+  emailNotifications?: boolean;
 }
 
 export type CampaignStatus = typeof CampaignStatus[keyof typeof CampaignStatus];
@@ -50,6 +51,8 @@ export interface Campaign {
   shareToken: string;
   shareLink: string;
   vcfDownloaded?: boolean;
+  /** @nullable */
+  vcfEmailSentAt?: string | null;
   /**
      * ISO 3166-1 alpha-2 country code. Null means all countries are allowed.
      * @nullable
@@ -133,6 +136,7 @@ export interface Contact {
   campaignId: string;
   name: string;
   phone: string;
+  email?: string;
   submittedAt?: string;
 }
 
@@ -141,6 +145,7 @@ export interface ContactInput {
   name: string;
   /** @minLength 7 */
   phone: string;
+  email: string;
   consent: boolean;
 }
 

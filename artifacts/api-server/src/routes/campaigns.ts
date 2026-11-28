@@ -1,11 +1,40 @@
 import { Router } from "express";
 import { randomBytes } from "crypto";
 import { parsePhoneNumberFromString } from "libphonenumber-js";
-import { Campaign, Contact, User } from "../lib/models";
-import { isCampaignEmailConfigured, sendCampaignCompletionEmail } from "../lib/email";
+import { Campaign, Contact, EmailUsage, User } from "../lib/models";
+import { isCampaignEmailConfigured, sendCampaignCompletionEmail, sendCampaignVcfEmails } from "../lib/email";
+import { buildVcfContent, makeVcfFilename } from "../lib/vcf";
 import { requireAuth } from "../middlewares/requireAuth";
 
 const router = Router();
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function reserveEmailUse(campaignId: unknown, email: string): Promise<boolean> {
+  try {
+    await EmailUsage.updateOne(
+      { campaignId, email },
+      { $setOnInsert: { uses: 0 } },
+      { upsert: true },
+    );
+  } catch (error: any) {
+    // A parallel first use can create the unique (campaign,email) row first.
+    if (error?.code !== 11000) throw error;
+  }
+  const reservation = await EmailUsage.findOneAndUpdate(
+    { campaignId, email, uses: { $lt: 3 } },
+    { $inc: { uses: 1 } },
+    { new: true },
+  );
+  return Boolean(reservation);
+}
+
+async function releaseEmailUse(campaignId: unknown, email: string): Promise<void> {
+  await EmailUsage.updateOne(
+    { campaignId, email, uses: { $gt: 0 } },
+    { $inc: { uses: -1 } },
+  );
+}
 
 function makeShareToken() {
   return randomBytes(8).toString("hex");
@@ -27,6 +56,7 @@ function formatCampaign(campaign: any, contactsCollected: number) {
     targetContacts: campaign.targetContacts,
     shareToken: campaign.shareToken,
     vcfDownloaded: campaign.vcfDownloaded,
+    vcfEmailSentAt: campaign.vcfEmailSentAt ?? null,
     allowedCountryCode: campaign.allowedCountryCode ?? null,
     requireWhatsapp: campaign.requireWhatsapp ?? false,
     groupLink: campaign.groupLink ?? null,
@@ -175,6 +205,7 @@ router.delete("/campaigns/:id", requireAuth, async (req, res) => {
   const campaign = await Campaign.findOneAndDelete({ _id: req.params.id, userId }).catch(() => null);
   if (!campaign) { res.status(404).json({ error: "Not found" }); return; }
   await Contact.deleteMany({ campaignId: campaign._id });
+  await EmailUsage.deleteMany({ campaignId: campaign._id });
   res.status(204).end();
 });
 
@@ -194,18 +225,12 @@ router.get("/campaigns/:id/vcf", requireAuth, async (req, res) => {
     .replace(/\r?\n/g, "\\n")
     .replace(/,/g, "\\,")
     .replace(/;/g, "\\;");
-  const vcfLines = contacts.map((c: any) => [
-    "BEGIN:VCARD",
-    "VERSION:3.0",
-    `FN:${escapeVCardText(String(c.name))}`,
-    `TEL;TYPE=CELL:${escapeVCardText(String(c.phone))}`,
-    "END:VCARD",
-  ].join("\r\n")).join("\r\n");
+  const vcfContent = buildVcfContent(contacts);
   await Campaign.findByIdAndUpdate(campaign._id, { vcfDownloaded: true });
-  const filename = String(campaign.title || "contacts").replace(/[\\/:*?\"<>|\r\n]/g, "_").trim() || "contacts";
+  const filename = makeVcfFilename(campaign.title);
   res.setHeader("Content-Type", "text/vcard; charset=utf-8");
-  res.setHeader("Content-Disposition", `attachment; filename="${filename}.vcf"; filename*=UTF-8''${encodeURIComponent(filename)}.vcf`);
-  res.send(vcfLines);
+  res.setHeader("Content-Disposition", `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+  res.send(vcfContent);
 });
 
 // GET /campaigns/:id/contacts — only owner
@@ -223,12 +248,16 @@ router.post("/campaigns/:id/contacts", async (req, res) => {
   if (!campaign) { res.status(404).json({ error: "Campaign not found" }); return; }
   if (campaign.status !== "active") { res.status(400).json({ error: "Campaign is not accepting submissions" }); return; }
 
-  const { name, phone, consent } = req.body;
+  const { name, phone, email, consent } = req.body;
   if (!name || typeof name !== "string" || name.trim().length === 0) {
     res.status(400).json({ error: "name is required" }); return;
   }
   if (!phone || typeof phone !== "string" || phone.trim().length < 7) {
     res.status(400).json({ error: "valid phone is required" }); return;
+  }
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+  if (normalizedEmail.length > 254 || !EMAIL_RE.test(normalizedEmail)) {
+    res.status(400).json({ error: "valid email is required" }); return;
   }
   if (!consent) {
     res.status(400).json({ error: "consent is required" }); return;
@@ -255,14 +284,24 @@ router.post("/campaigns/:id/contacts", async (req, res) => {
     res.status(409).json({ error: "This phone number has already been submitted to this campaign" }); return;
   }
 
+  const emailUseReserved = await reserveEmailUse(campaign._id, normalizedEmail);
+  if (!emailUseReserved) {
+    res.status(429).json({ error: "This email has reached the maximum of 3 contact submissions for this campaign." });
+    return;
+  }
+
   let contact;
   try {
     contact = await Contact.create({
       campaignId: campaign._id,
       name: name.trim(),
       phone: normalizedPhone,
+      email: normalizedEmail,
     });
   } catch (err: any) {
+    await releaseEmailUse(campaign._id, normalizedEmail).catch((releaseError) => {
+      console.error("Could not release participant email quota", releaseError);
+    });
     if (err.code === 11000) {
       // Race with a concurrent submission for the same phone — unique index caught it
       res.status(409).json({ error: "This phone number has already been submitted to this campaign" }); return;
@@ -277,24 +316,82 @@ router.post("/campaigns/:id/contacts", async (req, res) => {
       { $set: { status: "completed" } },
       { new: true },
     );
-    if (completedCampaign?.userId) {
-      const owner = await User.findById(completedCampaign.userId).select("email emailNotifications");
-      if (owner && owner.emailNotifications !== false && isCampaignEmailConfigured()) {
-        try {
+    if (completedCampaign?.userId && isCampaignEmailConfigured()) {
+      try {
+        const owner = await User.findById(completedCampaign.userId).select("email emailNotifications");
+        if (owner && owner.emailNotifications !== false) {
           await sendCampaignCompletionEmail({
             to: owner.email,
             campaignTitle: completedCampaign.title,
             targetContacts: completedCampaign.targetContacts,
           });
-        } catch (error) {
-          // Email failure must not make a valid public contact submission fail.
-          console.error("Campaign completion email could not be sent", error);
         }
+      } catch (error) {
+        // Owner alert failure must not make a valid public contact submission fail.
+        console.error("Campaign completion alert could not be sent", error);
       }
     }
   }
 
   res.status(201).json(contact);
+});
+
+// POST /campaigns/:id/email-vcf — owner manually emails the completed VCF to participants
+router.post("/campaigns/:id/email-vcf", requireAuth, async (req, res) => {
+  const userId = (req as any).userId;
+  const campaign = await Campaign.findOne({ _id: req.params.id, userId }).catch(() => null);
+  if (!campaign) { res.status(404).json({ error: "Not found" }); return; }
+  const count = await Contact.countDocuments({ campaignId: campaign._id });
+  if (campaign.status !== "completed" || count < campaign.targetContacts) {
+    res.status(400).json({ error: "The campaign must reach its target before emailing the VCF." });
+    return;
+  }
+  if (!isCampaignEmailConfigured()) {
+    res.status(503).json({ error: "Email delivery is not configured. Ask the administrator to add Gmail SMTP settings." });
+    return;
+  }
+
+  const contacts = await Contact.find({ campaignId: campaign._id }).select("name phone email");
+  const recipients = [...new Set(contacts
+    .map((entry: any) => String(entry.email ?? "").trim().toLowerCase())
+    .filter((address: string) => EMAIL_RE.test(address)))];
+  if (!recipients.length) {
+    res.status(400).json({ error: "No participant email addresses are available for this campaign." });
+    return;
+  }
+
+  const claimed = await Campaign.findOneAndUpdate(
+    {
+      _id: campaign._id,
+      userId,
+      status: "completed",
+      vcfEmailSentAt: null,
+      vcfEmailSending: { $ne: true },
+    },
+    { $set: { vcfEmailSending: true } },
+    { new: true },
+  );
+  if (!claimed) {
+    res.status(409).json({ error: campaign.vcfEmailSentAt ? "The VCF email has already been sent." : "The VCF email is already being sent." });
+    return;
+  }
+
+  try {
+    await sendCampaignVcfEmails({
+      recipients,
+      campaignTitle: campaign.title,
+      vcfContent: buildVcfContent(contacts),
+    });
+    const sentAt = new Date();
+    await Campaign.findByIdAndUpdate(campaign._id, {
+      $set: { vcfEmailSentAt: sentAt, vcfEmailSending: false },
+    });
+    res.json({ sentCount: recipients.length, sentAt });
+  } catch (error) {
+    await Campaign.findByIdAndUpdate(campaign._id, { $set: { vcfEmailSending: false } }).catch(() => null);
+    console.error("Owner-triggered VCF email could not be sent", error);
+    res.status(502).json({ error: "The VCF could not be emailed. Please try again." });
+  }
 });
 
 export default router;

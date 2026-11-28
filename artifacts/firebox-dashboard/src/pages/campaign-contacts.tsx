@@ -3,7 +3,7 @@ import { useParams, Link } from 'wouter';
 import { useGetCampaign, useListCampaignContacts } from '@workspace/api-client-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Users, Phone, User, Copy, Download, Lock, ExternalLink, Bell, Save } from 'lucide-react';
+import { ArrowLeft, Users, Phone, User, Copy, Download, Lock, ExternalLink, Bell, Save, Mail } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 
@@ -22,9 +22,14 @@ export default function CampaignContacts() {
   const [nextVcfUrl, setNextVcfUrl] = useState('');
   const [savingNextLink, setSavingNextLink] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
+  const [sendingVcfEmail, setSendingVcfEmail] = useState(false);
+  const [vcfEmailSentAt, setVcfEmailSentAt] = useState<string | null>(null);
 
   useEffect(() => {
-    if (campaign) setNextVcfUrl((campaign as any).nextVcfUrl ?? '');
+    if (campaign) {
+      setNextVcfUrl((campaign as any).nextVcfUrl ?? '');
+      setVcfEmailSentAt((campaign as any).vcfEmailSentAt ?? null);
+    }
   }, [campaign]);
 
   useEffect(() => {
@@ -126,13 +131,39 @@ export default function CampaignContacts() {
   const handleDownloadVcf = () => downloadVcf();
   const handleDownloadForWhatsApp = () => downloadVcf(true);
 
+  const emailVcfToParticipants = async () => {
+    setSendingVcfEmail(true);
+    try {
+      const response = await fetch(`/api/campaigns/${id}/email-vcf`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(result?.error ?? 'Could not email the VCF. Please try again.');
+      setVcfEmailSentAt(result.sentAt ?? new Date().toISOString());
+      toast({
+        title: 'VCF emailed to participants',
+        description: `Sent to ${result.sentCount} unique email address${result.sentCount === 1 ? '' : 'es'}.`,
+      });
+    } catch (error) {
+      toast({
+        title: 'Could not email the VCF',
+        description: error instanceof Error ? error.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSendingVcfEmail(false);
+    }
+  };
+
   const handleExportCsv = () => {
     if (!contacts || contacts.length === 0) return;
     const rows = [
-      ['Name', 'Phone', 'Submitted At'],
+      ['Name', 'Phone', 'Email', 'Submitted At'],
       ...contacts.map(c => [
         c.name,
         c.phone,
+        c.email ?? '',
         c.submittedAt ? format(new Date(c.submittedAt), 'yyyy-MM-dd HH:mm:ss') : '',
       ]),
     ];
@@ -151,6 +182,9 @@ export default function CampaignContacts() {
     : 0;
 
   const isCompleted = campaign ? campaign.contactsCollected >= campaign.targetContacts : false;
+  const participantEmailCount = new Set((contacts ?? [])
+    .map(contact => contact.email?.trim().toLowerCase())
+    .filter((email): email is string => Boolean(email))).size;
 
   return (
     <div className="space-y-8 pb-10">
@@ -253,6 +287,25 @@ export default function CampaignContacts() {
             </div>
             <button onClick={enableCompletionNotifications} disabled={notificationsEnabled} className="inline-flex items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-secondary disabled:opacity-60">
               <Bell className="h-4 w-4" />{notificationsEnabled ? 'Alerts enabled' : 'Turn on notifications'}
+            </button>
+          </div>
+          <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium text-foreground">Email the completed VCF to participants</p>
+              <p className="text-xs text-muted-foreground">
+                {isCompleted
+                  ? `${participantEmailCount} unique participant email${participantEmailCount === 1 ? '' : 's'} collected. Addresses are hidden from one another.`
+                  : 'Available after the campaign reaches its target.'}
+              </p>
+              {vcfEmailSentAt && <p className="mt-1 text-xs text-green-500">Sent {format(new Date(vcfEmailSentAt), 'MMM d, yyyy · h:mm a')}.</p>}
+            </div>
+            <button
+              onClick={emailVcfToParticipants}
+              disabled={!isCompleted || participantEmailCount === 0 || sendingVcfEmail || Boolean(vcfEmailSentAt)}
+              className="inline-flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Mail className="h-4 w-4" />
+              {sendingVcfEmail ? 'Sending VCF…' : vcfEmailSentAt ? 'VCF email sent' : 'Email VCF to participants'}
             </button>
           </div>
         </section>
@@ -359,7 +412,8 @@ export default function CampaignContacts() {
                     <User className="w-4 h-4 text-primary" />
                   </div>
                   <div className="min-w-0">
-                    <p className="font-semibold text-foreground truncate">{contact.name}</p>
+                      <p className="font-semibold text-foreground truncate">{contact.name}</p>
+                      {contact.email && <p className="mt-0.5 truncate text-xs text-muted-foreground">{contact.email}</p>}
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <Phone className="w-3 h-3 text-muted-foreground shrink-0" />
                       <p className="text-sm text-muted-foreground font-mono">{contact.phone}</p>

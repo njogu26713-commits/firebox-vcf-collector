@@ -15,6 +15,12 @@ function getFriendlySubmissionError(error: unknown): string {
   if (/already been submitted/i.test(message)) {
     return 'This phone number has already joined this campaign.';
   }
+  if (/email has reached the maximum/i.test(message)) {
+    return 'This email has already been used for three contacts in this campaign.';
+  }
+  if (/valid email|email is required/i.test(message)) {
+    return 'Please enter a valid email address.';
+  }
   if (/valid phone|phone is required/i.test(message)) {
     return 'Please enter a valid phone number.';
   }
@@ -41,7 +47,7 @@ async function fetchCampaignByToken(token: string) {
 
 async function submitContact(
   campaignId: string,
-  data: { name: string; phone: string; consent: boolean },
+  data: { name: string; phone: string; email: string; consent: boolean },
 ) {
   const res = await fetch(`${API_BASE}/api/campaigns/${campaignId}/contacts`, {
     method: 'POST',
@@ -59,6 +65,7 @@ export default function SubmitPage() {
   const { token } = useParams<{ token: string }>();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [consent, setConsent] = useState(false);
   const [whatsappConsent, setWhatsappConsent] = useState(false);
   const [step, setStep] = useState<Step>('form');
@@ -76,6 +83,7 @@ export default function SubmitPage() {
       submitContact(campaign.id, {
         name: name.trim(),
         phone: phone.trim(),
+        email: email.trim(),
         consent,
       }),
     onSuccess: () => {
@@ -182,11 +190,14 @@ export default function SubmitPage() {
             <p className="text-muted-foreground mb-6">
               Your contact has been added to <span className="font-semibold text-foreground">{campaign.title}</span>.
             </p>
+            <p className="text-sm text-muted-foreground mb-6">
+              If the campaign owner emails the completed VCF, it will be sent to <span className="font-medium text-foreground">{email}</span>.
+            </p>
 
             {groupLink ? (
               <div className="space-y-3">
                 <p className="text-sm text-muted-foreground">
-                  Follow the WhatsApp channel — the VCF will be dropped there once the target is reached.
+                  Follow the WhatsApp channel for campaign updates. The owner controls when the completed VCF is shared.
                 </p>
                 <a
                   href={groupLink}
@@ -203,7 +214,7 @@ export default function SubmitPage() {
               </div>
             ) : (
               <p className="text-sm text-muted-foreground">
-                You'll be notified when the VCF unlocks.
+                If the owner chooses to email the VCF, it will be sent to the address you provided.
               </p>
             )}
           </motion.div>
@@ -273,6 +284,24 @@ export default function SubmitPage() {
               </div>
 
               <div className="space-y-1.5">
+                <label className="text-sm font-medium text-foreground" htmlFor="email">
+                  Email address
+                </label>
+                <input
+                  id="email"
+                  type="email"
+                  required
+                  maxLength={254}
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={e => setEmail(e.target.value)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-border bg-background text-foreground placeholder:text-muted-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary/40 focus:border-primary transition"
+                />
+                <p className="text-xs text-muted-foreground">One email address can be used for up to 3 contacts in this campaign.</p>
+              </div>
+
+              <div className="space-y-1.5">
                 <label className="text-sm font-medium text-foreground" htmlFor="phone">
                   Phone number
                 </label>
@@ -311,7 +340,7 @@ export default function SubmitPage() {
                   className="mt-0.5 accent-primary w-4 h-4 flex-shrink-0"
                 />
                 <span className="text-xs text-muted-foreground leading-relaxed">
-                  I agree to share my name and phone number to be added to this contact list.
+                  I agree to share my name, phone number, and email address for this contact list. The campaign owner may email the completed VCF to me.
                 </span>
               </label>
 
