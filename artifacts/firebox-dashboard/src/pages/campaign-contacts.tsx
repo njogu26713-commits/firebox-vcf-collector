@@ -121,8 +121,11 @@ export default function CampaignContacts() {
   const handleShareVcf = async () => {
     try {
       const file = await getVcfFile();
-      if (navigator.canShare?.({ files: [file] }) && navigator.share) {
-        await navigator.share({ files: [file], title: campaign?.title ?? 'Contacts' });
+      // Android/WhatsApp treats text/vcard as a native contact-sharing request.
+      // Keep the .vcf filename, but share it as a generic document MIME type.
+      const documentFile = new File([file], file.name, { type: 'application/octet-stream' });
+      if (navigator.canShare?.({ files: [documentFile] }) && navigator.share) {
+        await navigator.share({ files: [documentFile], title: campaign?.title ?? 'Contacts' });
       } else {
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
@@ -132,7 +135,7 @@ export default function CampaignContacts() {
         link.click();
         link.remove();
         URL.revokeObjectURL(url);
-        toast({ title: 'Sharing is not available here', description: 'The .vcf file was downloaded. Attach it in WhatsApp as a document.' });
+        toast({ title: 'VCF downloaded for WhatsApp', description: 'In WhatsApp, tap the paperclip, choose Document, then select this .vcf file.' });
       }
     } catch (error) {
       if (error instanceof Error && error.name === 'AbortError') return;
@@ -224,14 +227,17 @@ export default function CampaignContacts() {
               <button
                 onClick={handleShareVcf}
                 disabled={!isCompleted}
-                title="Share the contacts file using your device's share menu"
+                title="Share the VCF as a file, not as individual contact cards"
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors
                   ${isCompleted ? 'bg-card text-foreground hover:bg-secondary' : 'bg-card text-muted-foreground cursor-not-allowed opacity-60'}`}
               >
                 <Share2 className="w-4 h-4" />
-                Share contact group
+                Share VCF as file
               </button>
             </div>
+            <p className="mt-2 text-xs text-muted-foreground sm:text-right">
+              If WhatsApp still opens contact cards, download the VCF and attach it using WhatsApp’s paperclip → Document.
+            </p>
           </div>
         ) : null}
       </div>
