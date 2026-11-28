@@ -112,8 +112,8 @@ export async function sendCampaignVcfEmails({
   if (!recipients.length) return;
   const title = campaignTitle.replace(/[\r\n]/g, " ");
   const filename = makeVcfFilename(title);
-  const text = `The campaign “${title}” is full. The completed VCF contact file is attached. This file contains the contacts collected for the campaign.`;
-  const html = `<p>The campaign <strong>${escapeHtml(title)}</strong> is full.</p><p>The completed VCF contact file is attached. It contains the contacts collected for the campaign.</p>`;
+  const text = `The campaign “${title}” is full. The completed VCF contact file is attached. This file contains the contacts collected for the campaign.\n\nWant to collect contacts for your own group, event, or business? Create your own VCF campaign with Firebox: https://vcf2.firebox.live`;
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;color:#172033;line-height:1.6;max-width:600px;margin:0 auto;padding:24px"><p style="margin:0 0 8px;color:#b45309;font-size:12px;font-weight:bold;letter-spacing:1px;text-transform:uppercase">Your contact file is ready</p><h2 style="margin:0 0 16px;font-size:22px">${escapeHtml(title)}</h2><p>The campaign is full. The completed VCF contact file is attached to this email.</p><div style="margin:24px 0;padding:16px 18px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px"><p style="margin:0 0 8px;font-weight:bold">Have a group, event, or business of your own?</p><p style="margin:0">Create a VCF campaign with Firebox and share it with your community.</p><p style="margin:18px 0 4px"><a href="https://vcf2.firebox.live" style="display:inline-block;background:#ea580c;color:#ffffff;text-decoration:none;font-weight:bold;padding:12px 20px;border-radius:7px">Create your own VCF</a></p><p style="margin:10px 0 0;font-size:13px;color:#475569">Or visit <a href="https://vcf2.firebox.live" style="color:#c2410c">vcf2.firebox.live</a>.</p></div><p style="margin:24px 0 0;font-size:12px;color:#64748b">Firebox VCF Collector</p></div>`;
 
   if (usesResend()) {
     const content = Buffer.from(vcfContent, "utf8").toString("base64");
