@@ -19,7 +19,8 @@ Add these environment variables in the Vercel project settings for Preview and P
 - `SMTP_SECURE`: optional; defaults to `true` for port `465` and `false` otherwise.
 - `SMTP_FROM`: optional; defaults to `SMTP_USER`.
 - `SMTP_FROM_NAME`: optional; defaults to `Firebox VCF Collector`.
-
+- `RESEND_API_KEY`: optional Resend API key. When set, Firebox sends through the Resend HTTPS API instead of SMTP.
+- `RESEND_FROM`: required with `RESEND_API_KEY`; a sender address on a domain verified in Resend, for example `Firebox VCF <alerts@mail.yourdomain.com>`.
 Vercel supplies the public URL and does not require a manually configured `PORT`.
 
 ## Runtime layout

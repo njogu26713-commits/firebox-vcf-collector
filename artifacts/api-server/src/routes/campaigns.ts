@@ -347,7 +347,7 @@ router.post("/campaigns/:id/email-vcf", requireAuth, async (req, res) => {
     return;
   }
   if (!isCampaignEmailConfigured()) {
-    res.status(503).json({ error: "Email delivery is not configured. Ask the administrator to add Gmail SMTP settings." });
+    res.status(503).json({ error: "Email delivery is not configured. Add RESEND_API_KEY and RESEND_FROM, or SMTP settings on a host that permits SMTP." });
     return;
   }
 
@@ -381,6 +381,7 @@ router.post("/campaigns/:id/email-vcf", requireAuth, async (req, res) => {
       recipients,
       campaignTitle: campaign.title,
       vcfContent: buildVcfContent(contacts),
+      campaignId: String(campaign._id),
     });
     const sentAt = new Date();
     await Campaign.findByIdAndUpdate(campaign._id, {

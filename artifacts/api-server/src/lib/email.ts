@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import nodemailer from "nodemailer";
 import { makeVcfFilename } from "./vcf";
 
@@ -7,7 +8,16 @@ export interface CampaignCompletionEmail {
   targetContacts: number;
 }
 
+function usesResend(): boolean {
+  return Boolean(process.env.RESEND_API_KEY);
+}
+
+function hasResendConfig(): boolean {
+  return Boolean(process.env.RESEND_API_KEY && process.env.RESEND_FROM);
+}
+
 export function isCampaignEmailConfigured(): boolean {
+  if (usesResend()) return hasResendConfig();
   return Boolean(process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
@@ -41,18 +51,50 @@ function sender() {
   };
 }
 
+async function sendWithResend(payload: Record<string, unknown>, idempotencyKey?: string): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY;
+  const from = process.env.RESEND_FROM;
+  if (!apiKey || !from) {
+    throw new Error("Set both RESEND_API_KEY and RESEND_FROM to use Resend");
+  }
+
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${apiKey}`,
+    "Content-Type": "application/json",
+  };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ ...payload, from }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    // Keep provider response bodies and credentials out of app logs.
+    throw new Error(`Resend API returned HTTP ${response.status}`);
+  }
+}
+
 export async function sendCampaignCompletionEmail({
   to,
   campaignTitle,
   targetContacts,
 }: CampaignCompletionEmail): Promise<void> {
   const safeTitle = campaignTitle.replace(/[\r\n]/g, " ");
+  const text = `Your campaign “${safeTitle}” has reached its target of ${targetContacts} contacts. The owner can now email the completed VCF to participants from the Firebox dashboard.`;
+  const html = `<p>Your campaign <strong>${escapeHtml(safeTitle)}</strong> has reached its target of <strong>${targetContacts} contacts</strong>.</p><p>You can now email the completed VCF to participants from the Firebox dashboard.</p>`;
+
+  if (usesResend()) {
+    await sendWithResend({ to: [to], subject: `Your VCF campaign is complete: ${safeTitle}`, text, html });
+    return;
+  }
+
   await createTransporter().sendMail({
     from: sender(),
     to,
     subject: `Your VCF campaign is complete: ${safeTitle}`,
-    text: `Your campaign “${safeTitle}” has reached its target of ${targetContacts} contacts. The completed VCF is being emailed to the participants who provided an email address.`,
-    html: `<p>Your campaign <strong>${escapeHtml(safeTitle)}</strong> has reached its target of <strong>${targetContacts} contacts</strong>.</p><p>The completed VCF is being emailed to the participants who provided an email address.</p>`,
+    text,
+    html,
   });
 }
 
@@ -60,13 +102,34 @@ export async function sendCampaignVcfEmails({
   recipients,
   campaignTitle,
   vcfContent,
+  campaignId,
 }: {
   recipients: string[];
   campaignTitle: string;
   vcfContent: string;
+  campaignId: string;
 }): Promise<void> {
   if (!recipients.length) return;
   const title = campaignTitle.replace(/[\r\n]/g, " ");
+  const filename = makeVcfFilename(title);
+  const text = `The campaign “${title}” is full. The completed VCF contact file is attached. This file contains the contacts collected for the campaign.`;
+  const html = `<p>The campaign <strong>${escapeHtml(title)}</strong> is full.</p><p>The completed VCF contact file is attached. It contains the contacts collected for the campaign.</p>`;
+
+  if (usesResend()) {
+    const content = Buffer.from(vcfContent, "utf8").toString("base64");
+    for (const recipient of recipients) {
+      const idempotencyKey = `vcf-${createHash("sha256").update(`${campaignId}:${recipient}`).digest("hex")}`;
+      await sendWithResend({
+        to: [recipient],
+        subject: `Your completed VCF: ${title}`,
+        text,
+        html,
+        attachments: [{ filename, content }],
+      }, idempotencyKey);
+    }
+    return;
+  }
+
   const transporter = createTransporter();
   const batchSize = 50;
   for (let index = 0; index < recipients.length; index += batchSize) {
@@ -75,13 +138,9 @@ export async function sendCampaignVcfEmails({
       from: sender(),
       bcc: batch,
       subject: `Your completed VCF: ${title}`,
-      text: `The campaign “${title}” is full. The completed VCF contact file is attached. This file contains the contacts collected for the campaign.`,
-      html: `<p>The campaign <strong>${escapeHtml(title)}</strong> is full.</p><p>The completed VCF contact file is attached. It contains the contacts collected for the campaign.</p>`,
-      attachments: [{
-        filename: makeVcfFilename(title),
-        content: vcfContent,
-        contentType: "text/vcard; charset=utf-8",
-      }],
+      text,
+      html,
+      attachments: [{ filename, content: vcfContent, contentType: "text/vcard; charset=utf-8" }],
     });
   }
 }
