@@ -3,7 +3,7 @@ import { useParams, Link } from 'wouter';
 import { useGetCampaign, useListCampaignContacts } from '@workspace/api-client-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { motion } from 'framer-motion';
-import { ArrowLeft, Users, Phone, User, Copy, Download, Lock, ExternalLink, Share2, Bell, Save } from 'lucide-react';
+import { ArrowLeft, Users, Phone, User, Copy, Download, Lock, ExternalLink, Bell, Save } from 'lucide-react';
 import { format } from 'date-fns';
 import { useToast } from '@/hooks/use-toast';
 
@@ -101,7 +101,7 @@ export default function CampaignContacts() {
     return new File([blob], `${campaign?.title ?? 'contacts'}.vcf`, { type: 'text/vcard' });
   };
 
-  const handleDownloadVcf = async () => {
+  const downloadVcf = async (forWhatsAppDocument = false) => {
     try {
       const file = await getVcfFile();
       const url = URL.createObjectURL(file);
@@ -112,36 +112,19 @@ export default function CampaignContacts() {
       link.click();
       link.remove();
       URL.revokeObjectURL(url);
-      toast({ title: 'Contacts file downloaded', description: 'Open the .vcf file to import the contacts into your address book.' });
+      toast({
+        title: forWhatsAppDocument ? 'VCF ready to attach in WhatsApp' : 'Contacts file downloaded',
+        description: forWhatsAppDocument
+          ? 'In WhatsApp tap the paperclip → Document → Browse → Downloads, then select this .vcf file.'
+          : 'Open the .vcf file to import the contacts into your address book.',
+      });
     } catch (error) {
       toast({ title: 'Download failed', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
     }
   };
 
-  const handleShareVcf = async () => {
-    try {
-      const file = await getVcfFile();
-      // Android/WhatsApp treats text/vcard as a native contact-sharing request.
-      // Keep the .vcf filename, but share it as a generic document MIME type.
-      const documentFile = new File([file], file.name, { type: 'application/octet-stream' });
-      if (navigator.canShare?.({ files: [documentFile] }) && navigator.share) {
-        await navigator.share({ files: [documentFile], title: campaign?.title ?? 'Contacts' });
-      } else {
-        const url = URL.createObjectURL(file);
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = file.name;
-        document.body.appendChild(link);
-        link.click();
-        link.remove();
-        URL.revokeObjectURL(url);
-        toast({ title: 'VCF downloaded for WhatsApp', description: 'In WhatsApp, tap the paperclip, choose Document, then select this .vcf file.' });
-      }
-    } catch (error) {
-      if (error instanceof Error && error.name === 'AbortError') return;
-      toast({ title: 'Could not share contacts', description: error instanceof Error ? error.message : 'Please try again.', variant: 'destructive' });
-    }
-  };
+  const handleDownloadVcf = () => downloadVcf();
+  const handleDownloadForWhatsApp = () => downloadVcf(true);
 
   const handleExportCsv = () => {
     if (!contacts || contacts.length === 0) return;
@@ -187,6 +170,7 @@ export default function CampaignContacts() {
             <Skeleton className="h-4 w-40 bg-card" />
           </div>
         ) : campaign ? (
+          <div className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
               <div className="flex items-center gap-3 mb-1">
@@ -225,19 +209,20 @@ export default function CampaignContacts() {
                 Download VCF file
               </button>
               <button
-                onClick={handleShareVcf}
+                onClick={handleDownloadForWhatsApp}
                 disabled={!isCompleted}
-                title="Share the VCF as a file, not as individual contact cards"
+                title="Download this VCF, then attach it in WhatsApp using Document"
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-border text-sm font-medium transition-colors
                   ${isCompleted ? 'bg-card text-foreground hover:bg-secondary' : 'bg-card text-muted-foreground cursor-not-allowed opacity-60'}`}
               >
-                <Share2 className="w-4 h-4" />
-                Share VCF as file
+                <Download className="w-4 h-4" />
+                Download for WhatsApp
               </button>
             </div>
-            <p className="mt-2 text-xs text-muted-foreground sm:text-right">
-              If WhatsApp still opens contact cards, download the VCF and attach it using WhatsApp’s paperclip → Document.
-            </p>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            In WhatsApp choose paperclip → Document → Browse → Downloads. Do not share the VCF from your phone’s Contacts app.
+          </p>
           </div>
         ) : null}
       </div>
