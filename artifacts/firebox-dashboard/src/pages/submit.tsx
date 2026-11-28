@@ -122,6 +122,8 @@ export default function SubmitPage() {
   // Campaign not active
   if (campaign.status !== 'active') {
     const isCompleted = campaign.status === 'completed';
+    const ownerMessage = `Hi, I joined the "${campaign.title}" VCF, but I didn't get the VCF. Please help me.`;
+    const ownerWhatsappUrl = `https://wa.me/254769564723?text=${encodeURIComponent(ownerMessage)}`;
     return (
       <div className="min-h-screen bg-background flex items-center justify-center p-4">
         <div className="max-w-md w-full bg-card border border-border rounded-[5px] p-8 text-center">
@@ -143,6 +145,15 @@ export default function SubmitPage() {
               Join next VCF
             </a>
           )}
+          <a
+            href={ownerWhatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 font-semibold text-white transition-colors hover:bg-green-700"
+          >
+            <MessageCircle className="h-4 w-4" />
+            Message owner on WhatsApp
+          </a>
         </div>
       </div>
     );
